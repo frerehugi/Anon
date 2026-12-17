@@ -7,6 +7,7 @@ dist/
 *.pem
 .DS_Store
 *.sqlite
+loop/work/
 *.sqlite-journal
 anon-index-dump.sql
 .wrangler/

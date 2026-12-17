@@ -74,6 +74,12 @@ AGENT_PRIVATE_KEY=0x... npm run cli -- executor audit --n 100 --live
   so those hashes are asked for again once (`--rounds`, default 2, at most 3 batches). The match rate is matched / (checked - inconclusive).
 - The report goes to `loop/audits/<date>-settlement-audit-<id>.json` with payment tx hashes, counts and mismatch reasons, but no payer or payTo addresses.
 
+## Job: feedback provenance through buy
+
+`executor feedback` reads who writes the ERC-8004 feedback (clients of each agent) through the paid Chainstack node, classifies the clients locally and stores only per-agent counts
+(`agent_feedback_stats`, shown in `/health` under `directory.provenance`). Needs the approval `examples/approval-feedback.json` (cap 0.80) in `loop/decisions/`. Plan, limits, costs and
+how to run it: `docs/feedback-provenance-plan.md`.
+
 ## Jobs: directory enrichment through buy
 
 `executor enrich` adds on-chain facts to the directory: the current owner of each agent NFT, the agent wallet, and the **raw** reputation (number of clients,

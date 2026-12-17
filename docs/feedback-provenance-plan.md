@@ -1,6 +1,6 @@
 # Plan: Herkunft des ERC-8004-Feedbacks (Selbstbewertung und Verflechtung)
 
-Stand: 2026-11-29. Status: **Entwurf, nichts gebaut, nichts bezahlt.** Ziel: den Befund "7,788 Agenten haben Feedback, aber nur 27 von fünf oder mehr verschiedenen Clients" belastbarer machen. Bisher zählen wir verschiedene Clients. Wir wissen nicht, ob ein Client der Besitzer selbst, ein verbundener Agent oder eine frische Wegwerf-Adresse ist.
+Stand: 2026-12-17. Status: **gebaut und getestet (115 Tests), noch kein bezahlter Lauf.** Bedienung: Abschnitt 8. Ziel: den Befund "7,788 Agenten haben Feedback, aber nur 27 von fünf oder mehr verschiedenen Clients" belastbarer machen. Bisher zählen wir verschiedene Clients. Wir wissen nicht, ob ein Client der Besitzer selbst, ein verbundener Agent oder eine frische Wegwerf-Adresse ist.
 
 ## 1. Fragen
 
@@ -65,3 +65,20 @@ Die Zahl der eindeutigen Clients (hier 8.000) ist **geraten**. Sie steht erst na
 | Zahl der Clients viel größer als geschätzt | Abbruch nach A1 mit Kostenanzeige, Stichprobe statt Vollständigkeit |
 | Falsche Schlüsse ("nicht verbunden" gleich "unabhängig") | Formulierung "Untergrenze", Methodenseite mit Regeln und Version |
 | Der Knoten antwortet inkonsistent (bekannt bei Forno) | nur Zahlungswege über buy/Chainstack, Fehlerzähler wie bei der Anreicherung |
+
+## 8. Bedienung (gebaut am 2026-12-17)
+
+Voraussetzungen: Migration `0005_feedback_stats.sql` und `wrangler deploy` (neue Routen `GET /v1/agent-addresses`, `POST /v1/ingest/feedback-stats`), Freigabe in `loop/decisions/` (`cp examples/approval-feedback.json loop/decisions/`, Deckel 0,80 USDC, Ablauf anpassen), `INDEX_READ_TOKEN` und `INDEX_WRITE_TOKEN`.
+
+```sh
+# Trockenlauf: Plan, geschätzte Kosten von A1, Prüfung durch die Richtlinie. Zahlt nichts.
+npm run cli -- executor feedback
+# Bezahlter Lauf (AGENT_PRIVATE_KEY unsichtbar eingeben): A1 Client-Listen, dann A2 nur wenn die Kosten unter --a2-max liegen, dann Stufe B.
+npm run cli -- executor feedback --live --a2-max 0.30 --sample 120
+```
+
+- **Stufe A1** holt die Client-Listen (alle Agenten mit Feedback). **Stufe A2** schlägt die Adressen nach, die weder Besitzer noch Wallet eines registrierten Agenten sind. Liegt A2 über `--a2-max`, hält der Lauf an (`a2_over_budget`) und nennt die Kosten; ein neuer Lauf mit höherem `--a2-max` macht ohne Neukauf weiter.
+- **Stufe B** liest die Einträge für alle Agenten mit fünf oder mehr Clients und eine gesetzte Stichprobe (`--sample`, Standard 120; `--no-stage-b` lässt sie weg).
+- Bezahlte Antworten werden nach **jedem Batch** in `loop/work/feedback-cache.json` gespeichert (nicht im Git, enthält Client-Adressen). Ein abgebrochener oder wiederholter Lauf zahlt nur, was dort fehlt. Die Datei nach dem Lauf löschen, wenn sie nicht mehr gebraucht wird.
+- Zum Index gehen nur Zählwerte je Agent. Der Bericht (`loop/audits/…-feedback-provenance-….json`) enthält Summen, Tag-Zähler der Stichprobe und die Zahlungen, keine Adressen.
+- Ein nicht abgerechneter Batch (`uncertain`) stoppt den Lauf, es wird nie automatisch wiederholt.

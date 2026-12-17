@@ -1,5 +1,6 @@
 import type { Db } from "../indexer/db.js";
 import { CONFIRM_FAILURES } from "./store.js";
+import { provenanceStats, type ProvenanceStats } from "./feedback.js";
 
 export type X402Status = "live" | "declared_failing" | "declared_unverified" | "declared_no_endpoint" | "none" | "inactive" | "unreadable";
 
@@ -155,6 +156,8 @@ export interface DirectoryStats {
   withReputation: number; // raw count > 0
   ownerChanged: number; // current NFT owner differs from the registrant
   reputation: ReputationStats;
+  /** Who writes the feedback: filled by the feedback provenance job, zeros until it has run. */
+  provenance: ProvenanceStats;
 }
 
 /** Aggregates over the raw ERC-8004 reputation of the checked agents. Anyone can add feedback, so the number of distinct clients is what to look at, not the entry count. */
@@ -191,6 +194,7 @@ export async function directoryStats(db: Db, bulkThreshold = 50): Promise<Direct
     withReputation: await one("SELECT COUNT(*) AS c FROM agent_chain WHERE rep_count > 0"),
     ownerChanged: await one("SELECT COUNT(*) AS c FROM agent_chain c JOIN agents a ON a.agent_id = c.agent_id WHERE c.owner_now IS NOT NULL AND c.owner_now <> LOWER(a.owner)"),
     reputation: await reputationStats(db, bulkThreshold),
+    provenance: await provenanceStats(db),
   };
 }
 

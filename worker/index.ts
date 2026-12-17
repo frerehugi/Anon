@@ -7,6 +7,7 @@ import { SqdSource } from "../src/indexer/sqd.js";
 import { buildReport, status } from "../src/indexer/report.js";
 import { sampleSettlements } from "../src/indexer/store.js";
 import { agentIdsToCheck, chainStatements, parseChainRows } from "../src/directory/chain.js";
+import { agentAddressRows, feedbackStatements, parseFeedbackRows } from "../src/directory/feedback.js";
 import { parseConfig, type IndexerEnv } from "../src/indexer/config.js";
 import { runDirectoryCycle } from "../src/directory/crawler.js";
 import { SqdRegistrySource } from "../src/directory/registrySource.js";
@@ -90,6 +91,18 @@ export default {
       await db.batch(chainStatements(parsed.rows));
       return json({ stored: parsed.rows.length });
     }
+    if (req.method === "POST" && url.pathname === "/v1/ingest/feedback-stats") {
+      const denied = authorizedWrite(req, env);
+      if (denied) return denied;
+      const text = await req.text();
+      if (text.length > 200_000) return json({ error: "body too large" }, 413);
+      let payload: unknown;
+      try { payload = JSON.parse(text); } catch { return json({ error: "invalid json" }, 400); }
+      const parsed = parseFeedbackRows((payload as { rows?: unknown })?.rows, Math.floor(Date.now() / 1000));
+      if (!parsed.ok) return json({ error: parsed.error }, 400);
+      await db.batch(feedbackStatements(parsed.rows));
+      return json({ stored: parsed.rows.length });
+    }
     if (req.method !== "GET") return json({ error: "method not allowed" }, 405);
 
     if (url.pathname === "/health") return json({ ...(await status(db)), directory: await directoryStats(db) });
@@ -117,6 +130,13 @@ export default {
       const num = (k: string, d: number) => { const v = Number(url.searchParams.get(k) ?? d); return Number.isFinite(v) && v >= 0 ? v : d; };
       const ids = await agentIdsToCheck(db, { scope: url.searchParams.get("scope") === "all" ? "all" : "x402", staleBefore: num("stale_before", 0), after: num("after", 0), limit: num("limit", 1000) });
       return json({ ids });
+    }
+
+    if (url.pathname === "/v1/agent-addresses") {
+      const denied = authorized(req, env);
+      if (denied) return denied;
+      const num = (k: string, d: number) => { const v = Number(url.searchParams.get(k) ?? d); return Number.isFinite(v) && v >= 0 ? v : d; };
+      return json({ rows: await agentAddressRows(db, { after: num("after", 0), limit: num("limit", 5000) }) });
     }
 
     if (url.pathname === "/v1/audit/sample") {

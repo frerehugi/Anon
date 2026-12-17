@@ -69,3 +69,30 @@ test("read routes: agent ids skip fresh rows, honor scope, paging and need the r
   const sample: any = await (await s.call("/v1/audit/sample?n=5", read)).json();
   assert.equal(sample.n, 0);
 });
+
+test("feedback provenance routes: address rows for the job (read token), counts in (write token), aggregates in /health", async () => {
+  const s = await setup();
+  await s.call("/v1/ingest/agent-chain", write({ rows: [{ agentId: 1, ownerNow: "0x" + "c".repeat(40), agentWallet: "0x" + "d".repeat(40), repClients: 3, repCount: 7, repValue: "1", repDecimals: 0 }] }));
+  assert.equal((await s.call("/v1/agent-addresses")).status, 401);
+  assert.equal((await s.call("/v1/agent-addresses", { headers: { authorization: "Bearer write-secret" } })).status, 401);
+  const addr: any = await (await s.call("/v1/agent-addresses?limit=2", read)).json();
+  assert.deepEqual(addr.rows.map((r: any) => r.agentId), [1, 2]);
+  assert.deepEqual(addr.rows[0], { agentId: 1, owner: O, ownerNow: "0x" + "c".repeat(40), agentWallet: "0x" + "d".repeat(40), repClients: 3, repCount: 7 });
+  assert.equal(addr.rows[1].repCount, null); // not enriched yet
+  const next: any = await (await s.call("/v1/agent-addresses?after=2", read)).json();
+  assert.deepEqual(next.rows.map((r: any) => r.agentId), [3]);
+
+  const good = { rows: [{ agentId: 1, clients: 3, related: 1, peer: 0, contract: 0, fresh: 0, independent: 2, unclassified: 0 }, { agentId: 2, clients: 1, related: 1, peer: 0, contract: 0, fresh: 0, independent: 0, unclassified: 0 }] };
+  assert.equal((await s.call("/v1/ingest/feedback-stats", { method: "POST", body: "{}" })).status, 401);
+  assert.equal((await s.call("/v1/ingest/feedback-stats", { ...write(good), headers: { authorization: "Bearer read-secret" } })).status, 401); // the read token cannot write
+  assert.equal((await s.call("/v1/ingest/feedback-stats", write(good), { ...s.env, WRITE_TOKEN: undefined })).status, 503);
+  assert.equal((await s.call("/v1/ingest/feedback-stats", write({ rows: [{ agentId: 1, clients: 3, related: 1 }] }))).status, 400);
+  assert.equal((await s.call("/v1/ingest/feedback-stats", write(good))).status, 200);
+  assert.equal((await s.call("/v1/ingest/feedback-stats", write({ rows: [{ agentId: 1, entriesRead: 4, revoked: 0, topClientShare: 0.25, tags: [{ tag: "settled|x", n: 4 }] }] }))).status, 200);
+  const health: any = await (await s.call("/health")).json();
+  assert.deepEqual(health.directory.provenance, {
+    agentsChecked: 2, clients: 4, related: 2, peer: 0, contract: 0, fresh: 0, independent: 2, unclassified: 0,
+    agentsWithThreeIndependentClients: 0, agentsWithoutIndependentClients: 1, entriesSampledAgents: 1,
+  });
+  assert.doesNotMatch(JSON.stringify(health), /0x[0-9a-f]{40}/); // aggregates only
+});
